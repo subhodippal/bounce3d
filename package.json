@@ -1,5 +1,5 @@
 {
-  "name": "rebound-3d",
+  "name": "bounce-3d",
   "version": "1.0.0",
   "description": "A retro-inspired bouncing-ball platformer in 3D (three.js, PWA).",
   "private": true,

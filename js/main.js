@@ -27,18 +27,17 @@ const sfx = new Sfx(store.get('muted', false));
 // ---------------------------------------------------------------------------
 const P = {
   R: 0.4, G: 28, JUMP: 12, SPRING: 18, SUPER: 17, BCAP: 15,
-  MAXV: 5.5, ACC_G: 34, ACC_A: 20, DEC: 16, STEP: 1 / 120, MAXFALL: 24,
+  MAXV: 6, ACC_G: 80, ACC_A: 50, DEC: 45, DEC_AIR: 12, LONGV: 7.4, STEP: 1 / 120, MAXFALL: 24,
   BOUNCE: 0.5,         // how much the ball rebounds off the floor
   BLOW: 2.2,           // blower lift (in units of gravity)
-  SPIDER_R: 0.8,       // spider hit radius
+  SPIDER_R: 0.5,       // spider hit radius
 };
-// Ball sizes: pumps inflate to big, pins shrink to small.
+// Two ball types: normal (sinks in water) and big (pumped: floats, jumps from the surface).
 const SIZES = {
-  small: { r: 0.27, jump: 11.2, buoy: 0.45 },
-  normal: { r: 0.4, jump: 12, buoy: 1.2 },
-  big: { r: 0.62, jump: 13.6, buoy: 2.0 },
+  normal: { r: 0.4, jump: 12, buoy: 0.3 },
+  big: { r: 0.62, jump: 13.6, buoy: 2.4 },
 };
-const SPIDER_SCALE = 1.8;      // spiders are big, like the original
+const SPIDER_SCALE = 1.1;      // small spiders
 const SCORE = { ring: 100, life: 250, level: 1000 };
 
 // ---------------------------------------------------------------------------
@@ -189,6 +188,7 @@ const MAT = {
   leverKnob: new THREE.MeshStandardMaterial({ color: 0xff4fd8, emissive: 0xa0108a, roughness: 0.2 }),
 };
 // Fake bricks share the brick look but can fade out when the ball is inside them.
+MAT.magnet = new THREE.MeshBasicMaterial({ color: 0xb04cff, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending });
 MAT.fake = MAT.brick.clone(); MAT.fake.transparent = true;
 MAT.fakeEdge = MAT.edge.clone(); MAT.fakeEdge.transparent = true;
 MAT.fakeTrim = MAT.trim.clone(); MAT.fakeTrim.transparent = true;
@@ -218,7 +218,7 @@ scene.add(ballPivot);
 
 const ball = {
   x: 0, y: 0, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0, jumping: false,
-  squash: 0, roll: 0, bufferTouch: false,
+  squash: 0, roll: 0, bufferDbl: false, dblReq: false, usedDbl: false, jumpT: -1,
   size: 'normal', r: P.R, vr: P.R, wet: 0,
 };
 function setSize(size) {
@@ -281,9 +281,10 @@ function updateParticles(dt) {
 let L = null, grid = null, W = 0, H = 0, levelIdx = 0;
 let levelGroup = null, skyTex = null;
 let rings = [], checkpoints = [], lifeItems = [], movers = [], springs = new Map(), exitE = null;
+let magnetMask = null, magnetHinted = false;
 let pumps = [], pins = [], blowers = [], levers = [], waterMask = null, fakeOpacity = 1, fakeTiles = [];
 let ringsGot = 0, startPos = { x: 2, y: 2 }, respawn = { x: 2, y: 2, size: 'normal' }, elapsed = 0;
-let lives = 3;
+let lives = 6;
 let score = 0, levelScore = 0, secretThisLevel = false;
 let pinball = null, pinReturn = null, pausedFrom = 'playing', warp = null;
 let portalOpen = false;
@@ -298,6 +299,10 @@ function updateMovers() {
   }
 }
 
+const inMagnet = () => {
+  const i = Math.floor(ball.x + 0.5), j = Math.floor(ball.y + 0.5);
+  return j >= 0 && j < H && i >= 0 && i < W && magnetMask[j][i];
+};
 const tileAt = (i, j) => (i < 0 || i >= W || j >= H ? '#' : j < 0 ? ' ' : grid[j][i]);
 const isSolid = (c) => c === '#' || c === 'b' || c === 'h';
 const looksSolid = (c) => isSolid(c) || c === 'H' || c === 'L';
@@ -339,6 +344,7 @@ function buildLevel(idx) {
   W = L.W; H = L.H;
   grid = L.grid.map((r) => r.slice());
   waterMask = L.water;
+  magnetMask = L.magnets; magnetHinted = false;
   const orig = L.grid;
   levelGroup = new THREE.Group();
   scene.add(levelGroup);
@@ -348,18 +354,20 @@ function buildLevel(idx) {
 
   const hue = L.hue;
   makeSky(hue);
+  if (L.underwater) scene.fog = new THREE.Fog(new THREE.Color(0x0a4a7a), 5, 34);
   MAT.edge.color.setHSL(hue / 360, 0.45, 0.42);
   MAT.trim.color.setHSL(((hue + 150) % 360) / 360, 1, 0.6);
   MAT.fakeEdge.color.copy(MAT.edge.color);
   MAT.fakeTrim.color.copy(MAT.trim.color);
   for (const m of FADE_MATS) m.opacity = 1;
 
-  const solids = [], bouncy = [], spikeUp = [], spikeDown = [], edges = [], fakes = [], fakeEdges = [], slabs = [], waters = [];
+  const solids = [], bouncy = [], spikeUp = [], spikeDown = [], edges = [], fakes = [], fakeEdges = [], slabs = [], waters = [], mags = [];
   const looksAbove = (i, j) => j + 1 < H && looksSolid(orig[j + 1][i]);
   for (let j = 0; j < H; j++) {
     for (let i = 0; i < W; i++) {
       const c = grid[j][i];
       if (waterMask[j][i] && !isSolid(c)) waters.push([i, j]);
+      if (magnetMask[j][i] && !isSolid(c)) mags.push([i, j]);
       switch (c) {
         case '#': solids.push([i, j]); if (!looksAbove(i, j)) edges.push([i, j]); break;
         case 'b': bouncy.push([i, j]); break;
@@ -375,7 +383,7 @@ function buildLevel(idx) {
         case 'E': addExit(i, j); grid[j][i] = ' '; break;
         case 'S': startPos = { x: i, y: j }; grid[j][i] = ' '; break;
         case 'P': addPump(i, j); grid[j][i] = ' '; break;
-        case 'D': addPin(i, j); grid[j][i] = ' '; break;
+        case 'D': grid[j][i] = ' '; break;   // (old shrink pins are gone)
         case 'F': grid[j][i] = ' '; break;
         default: break;
       }
@@ -453,6 +461,13 @@ function buildLevel(idx) {
     tm.count = tops.length;
     wm.renderOrder = 2; tm.renderOrder = 3;
     levelGroup.add(wm, tm);
+  }
+
+  if (mags.length) {
+    const mm = new THREE.InstancedMesh(GEO.water, MAT.magnet, mags.length);
+    mags.forEach(([i, j], k) => { m.makeTranslation(i, j, 0); mm.setMatrixAt(k, m); });
+    mm.renderOrder = 2;
+    levelGroup.add(mm);
   }
 
   for (const b of L.blowers) addBlower(b);
@@ -706,15 +721,15 @@ window.addEventListener('keydown', (e) => {
   if ((e.code === 'Enter' || e.code === 'Space') && state === 'complete') nextLevel();
 });
 window.addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) kb[k] = false; });
-window.addEventListener('blur', () => { kb.left = kb.right = kb.jump = false; resetTouches(); });
+window.addEventListener('blur', clearHeld);
 
-// Touch controls: on-screen ◀ ▶ and JUMP buttons. Each finger is tracked by pointer id, so you
-// can hold a direction and press jump at the same time.
-const touchEl = $('touch');
-const tbtns = [...touchEl.querySelectorAll('.tbtn')];
+// Touch controls: ◀ ▶ pad (left half = left, right half = right) and the JUMP pad. Each finger is tracked
+// by pointer id, so you can hold a direction and press jump at the same time.
+const padEls = [...document.querySelectorAll('.pad')];
+const tbtns = [...document.querySelectorAll('.tbtn')];
 const touchPointers = new Map(); // pointerId -> action
 let touchJumpQueued = false;     // jump pressed; consumed by the game loop (so very fast taps still count)
-let touchHintTimer = 0;
+let needRelease = false;         // after a respawn, ignore buttons until they have been let go once
 
 function syncTouchState() {
   const held = new Set(touchPointers.values());
@@ -722,15 +737,16 @@ function syncTouchState() {
   for (const b of tbtns) b.classList.toggle('on', held.has(b.dataset.act));
 }
 function resetTouches() { touchPointers.clear(); touchJumpQueued = false; syncTouchState(); }
-function showTouchHints() {}
+function clearHeld() { kb.left = kb.right = kb.jump = false; resetTouches(); }
 function actAt(x, y) {
-  let best = null, bestD = Infinity;
-  for (const b of tbtns) {
-    const r = b.getBoundingClientRect();
-    const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
-    if (d < Math.max(r.width, r.height) * 0.75 && d < bestD) { best = b.dataset.act; bestD = d; }
+  const m = 12; // forgiving hit area around each pad
+  for (const p of padEls) {
+    const r = p.getBoundingClientRect();
+    if (x < r.left - m || x > r.right + m || y < r.top - m || y > r.bottom + m) continue;
+    if (p.classList.contains('pad-r')) return 'jump';
+    return x < r.left + r.width / 2 ? 'left' : 'right';
   }
-  return best;
+  return null;
 }
 function setTouch(id, act) {
   if (touchPointers.get(id) === act) return;
@@ -738,23 +754,26 @@ function setTouch(id, act) {
   if (act === 'jump') touchJumpQueued = true;
   syncTouchState();
 }
-touchEl.addEventListener('pointerdown', (e) => {
-  const act = actAt(e.clientX, e.clientY);
-  if (!act) return;
-  e.preventDefault(); sfx.unlock();
-  try { touchEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-  setTouch(e.pointerId, act);
-});
-touchEl.addEventListener('pointermove', (e) => {
-  if (!touchPointers.has(e.pointerId)) return;
-  e.preventDefault();
-  const act = actAt(e.clientX, e.clientY);
-  if (act === 'left' || act === 'right') setTouch(e.pointerId, act);   // slide between ◀ and ▶
-});
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  touchEl.addEventListener(ev, (e) => { if (touchPointers.delete(e.pointerId)) syncTouchState(); });
+for (const pad of padEls) {
+  pad.addEventListener('pointerdown', (e) => {
+    const act = actAt(e.clientX, e.clientY);
+    if (!act) return;
+    e.preventDefault(); sfx.unlock();
+    try { pad.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    setTouch(e.pointerId, act);
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (!touchPointers.has(e.pointerId)) return;
+    e.preventDefault();
+    const act = actAt(e.clientX, e.clientY);
+    if (act === 'left' || act === 'right') setTouch(e.pointerId, act);   // slide between ◀ and ▶
+  });
+  pad.addEventListener('contextmenu', (e) => e.preventDefault());
 }
-touchEl.addEventListener('contextmenu', (e) => e.preventDefault());
+// Releases are caught on the window too, so a lost pointer can never leave a direction stuck on.
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  window.addEventListener(ev, (e) => { if (touchPointers.delete(e.pointerId)) syncTouchState(); }, true);
+}
 
 function readInput() {
   let gl = false, gr = false, gj = false;
@@ -767,9 +786,11 @@ function readInput() {
     gj = gj || !!p.buttons[0]?.pressed || !!p.buttons[12]?.pressed;
   }
   input.jumpPrev = input.jump;
-  input.left = kb.left || tc.left || gl;
-  input.right = kb.right || tc.right || gr;
-  input.jump = kb.jump || tc.jump || gj;
+  const l = kb.left || tc.left || gl, r = kb.right || tc.right || gr, j = kb.jump || tc.jump || gj;
+  if (needRelease && !l && !r && !j) needRelease = false;
+  input.left = !needRelease && l;
+  input.right = !needRelease && r;
+  input.jump = !needRelease && j;
 }
 
 // ---------------------------------------------------------------------------
@@ -795,19 +816,26 @@ function waterFrac() {
 function step(dt) {
   clock += dt;
   updateMovers();
+  if (ball.grounded) ball.jumpT = -1; else if (ball.jumpT >= 0) ball.jumpT += dt;
   const SZ = SIZES[ball.size];
+  const mag = inMagnet();   // magnet field: only tiny hops, and everything feels heavier
+  if (mag && !magnetHinted) { magnetHinted = true; toast('Magnetic field! You can only make tiny hops here', 2600); }
+  const jm = mag ? 0.5 : 1;
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   if (dir !== 0) {
     const acc = ball.grounded ? P.ACC_G : P.ACC_A;
     // turning around is snappier
-    const boost = Math.sign(ball.vx) !== dir && ball.vx !== 0 ? 1.6 : 1;
+    const boost = Math.sign(ball.vx) !== dir && ball.vx !== 0 ? 2 : 1;
     ball.vx += dir * acc * boost * dt;
-    if (Math.abs(ball.vx) > P.MAXV) ball.vx = approach(ball.vx, Math.sign(ball.vx) * P.MAXV, 30 * dt);
+    // holding jump through a jump with a direction held = long jump (a little extra air speed)
+    const longJump = ball.jumpT > 0.2 && input.jump;
+    const maxv = longJump ? P.LONGV : P.MAXV;
+    if (Math.abs(ball.vx) > maxv) ball.vx = approach(ball.vx, Math.sign(ball.vx) * maxv, 40 * dt);
   } else {
-    ball.vx = approach(ball.vx, 0, (ball.grounded ? P.DEC : 3) * dt);
+    ball.vx = approach(ball.vx, 0, (ball.grounded ? P.DEC : P.DEC_AIR) * dt);
   }
 
-  ball.vy = Math.max(ball.vy - P.G * dt, -P.MAXFALL);
+  ball.vy = Math.max(ball.vy - P.G * (mag ? 1.3 : 1) * dt, -P.MAXFALL);
 
   // water: buoyancy depends on ball size (big floats high, small sinks)
   const f = waterFrac();
@@ -818,8 +846,9 @@ function step(dt) {
     }
     ball.vy += SZ.buoy * P.G * f * dt;
     ball.vy *= Math.exp(-3 * f * dt);
+    if (ball.size === 'big' && ball.vy < 0) ball.vy *= Math.exp(-14 * f * dt); // a floating big ball never plunges to the bottom
     ball.vx *= Math.exp(-0.8 * f * dt);
-    if (ball.size !== 'small' && f > 0.25) ball.grounded = true; // can jump out of the water
+    if (ball.size === 'big' && f > 0.25) ball.grounded = true; // only the big ball can jump from the water surface
     if (Math.random() < dt * 3 * f) burst(ball.x, ball.y, 0xcff4ff, 1, 0.6);
   }
   ball.wet = f;
@@ -838,13 +867,23 @@ function step(dt) {
   ball.coyote = ball.grounded ? 0.1 : ball.coyote - dt;
   ball.buffer -= dt;
   if (ball.buffer > 0 && ball.coyote > 0) {
-    ball.vy = SZ.jump;
+    // tap = small hop (released early), hold = full jump + long jump, double tap = guaranteed high jump
+    ball.vy = SZ.jump * jm * (ball.size === 'big' && ball.wet > 0.25 ? 0.8 : 1) * (ball.bufferDbl ? 1.12 : 1);
     ball.buffer = 0; ball.coyote = 0; ball.grounded = false;
-    ball.jumping = !ball.bufferTouch; // swipe jumps are always full height
+    ball.jumping = !ball.bufferDbl;
+    ball.jumpT = 0; ball.usedDbl = false;
     ball.squash = -0.25;
     sfx.jump();
   }
-  if (ball.jumping && !input.jump && ball.vy > 0) { ball.vy *= 0.5; ball.jumping = false; }
+  // double tap: a quick second press right after a hop turns it into a full high jump (once per takeoff)
+  if (ball.dblReq) {
+    ball.dblReq = false;
+    if (!ball.grounded && ball.jumpT >= 0 && ball.jumpT < 0.35 && !ball.usedDbl && ball.vy < SZ.jump * jm) {
+      ball.vy = SZ.jump * jm * 1.05; ball.usedDbl = true; ball.jumping = false; ball.squash = -0.2;
+      sfx.jump();
+    }
+  }
+  if (ball.jumping && !input.jump && ball.vy > 0) { ball.vy *= 0.42; ball.jumping = false; }
   if (ball.vy <= 0) ball.jumping = false;
 
   ball.x += ball.vx * dt;
@@ -911,8 +950,8 @@ function interact(dt) {
   for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
       const t = tileAt(i, j);
-      if (t === '^' && circleBox(x, y, R * 0.85, i - 0.3, j - 0.5, i + 0.3, j + 0.12)) return die();
-      if (t === 'v' && circleBox(x, y, R * 0.85, i - 0.3, j - 0.12, i + 0.3, j + 0.5)) return die();
+      if (t === '^' && circleBox(x, y, R * 0.85, i - 0.3, j - 0.5, i + 0.3, j + 0.12) && hurt()) return;
+      if (t === 'v' && circleBox(x, y, R * 0.85, i - 0.3, j - 0.12, i + 0.3, j + 0.5) && hurt()) return;
       if (t === '*' && Math.abs(x - i) < 0.6 && y - R < j - 0.5 + 0.38 && y > j - 0.7 && ball.vy <= 1) {
         ball.vy = P.SPRING; ball.grounded = false; ball.coyote = 0; ball.jumping = false; ball.squash = -0.3;
         const sp = springs.get(i + ',' + j); if (sp) sp.t = 0.35;
@@ -923,29 +962,20 @@ function interact(dt) {
 
   for (const mv of movers) {
     const dx = x - mv.cx, dy = y - mv.cy, rr = R + P.SPIDER_R;
-    if (dx * dx + dy * dy < rr * rr) return die();
+    if (dx * dx + dy * dy < rr * rr && hurt()) return;
   }
 
   if (ball.size !== 'big') {
     for (const p of pumps) {
       if (circleBox(x, y, R, p.x - 0.35, p.y - 0.5, p.x + 0.35, p.y + 0.25)) {
         setSize('big'); p.t = 0.5;
+        if (ball.wet > 0) ball.vy = Math.max(ball.vy, 5);   // underwater: pops up toward the surface
         ball.y += 0.25;
         sfx.inflate(); burst(x, y, 0x9dffb8, 26, 3.5); toast('Pumped up! Big balls float and jump higher');
         break;
       }
     }
   }
-  if (ball.size !== 'small') {
-    for (const p of pins) {
-      if (circleBox(x, y, R, p.x - 0.2, p.y - 0.5, p.x + 0.2, p.y + 0.2)) {
-        setSize('small'); p.t = 0.5;
-        sfx.deflate(); burst(x, y, 0x8cc4ff, 26, 3); toast('Shrunk! Small balls sink and fit under slabs');
-        break;
-      }
-    }
-  }
-
   for (const lv of levers) {
     if (lv.used) continue;
     if (circleBox(x, y, R, lv.x - 0.5, lv.y - 0.5, lv.x + 0.5, lv.y + 0.5)) {
@@ -970,7 +1000,7 @@ function interact(dt) {
     if (it.taken) continue;
     const dx = x - it.x, dy = y - it.y, rr = R + 0.3;
     if (dx * dx + dy * dy < rr * rr) {
-      it.taken = true; it.mesh.visible = false; lives = Math.min(lives + 1, 9);
+      it.taken = true; it.mesh.visible = false; lives = Math.min(lives + 1, 12);
       addScore(SCORE.life);
       sfx.life(); burst(it.x, it.y, 0xff3b6b, 30, 3); toast('+1 Life'); updateHUD();
     }
@@ -996,7 +1026,7 @@ function interact(dt) {
   }
   exitHintCooldown -= dt;
 
-  if (y < -3) return die();
+  if (y < -3) hurt(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1016,7 +1046,7 @@ function placeBall(p) {
 }
 
 function startLevel(idx, freshLives = false) {
-  if (freshLives) { lives = 3; score = 0; levelScore = 0; }
+  if (freshLives) { lives = 6; score = 0; levelScore = 0; }
   score -= levelScore; // restarting a level takes back what it earned
   buildLevel(idx);
   respawn = { ...startPos, size: 'normal' };
@@ -1027,11 +1057,19 @@ function startLevel(idx, freshLives = false) {
   showScreen(null);
   updateHUD();
   snapCamera();
-  toast(isTouch && L.touchHint ? L.touchHint : L.hint, 4200);
-  if (isTouch) showTouchHints();
+  clearHeld();
+  toast(L.touchHint || L.hint, 4200);
 }
 
 function restartLevel() { startLevel(levelIdx); }
+
+// God mode: hazards do nothing and falling just respawns, so lives never run out.
+let god = false;
+function hurt(fall = false) {
+  if (god) { if (fall && state === 'playing') { placeBall(respawn); needRelease = true; } return false; }
+  die();
+  return true;
+}
 
 function die() {
   if (state !== 'playing') return;
@@ -1042,6 +1080,7 @@ function die() {
   burst(ball.x, ball.y, 0xfff4e6, 20, 3);
   sfx.die();
   lives--;
+  clearHeld();
   updateHUD();
   if (navigator.vibrate) { try { navigator.vibrate(80); } catch { /* ignore */ } }
 }
@@ -1054,6 +1093,7 @@ function afterDeath() {
   }
   placeBall(respawn);
   state = 'playing';
+  needRelease = true; // a button still held from before the death must not carry the ball forward
 }
 
 function completeLevel() {
@@ -1182,7 +1222,8 @@ function updateHUD() {
   if (!L) return;
   ringsEl.textContent = ringsGot;
   ringsTotalEl.textContent = rings.length;
-  livesEl.textContent = Math.max(0, lives);
+  livesEl.textContent = god ? '∞' : Math.max(0, lives);
+  hudEl.classList.toggle('god', god);
   scoreEl.textContent = score;
   levelEl.textContent = `${levelIdx + 1}. ${L.name}`;
 }
@@ -1199,7 +1240,8 @@ function showScreen(id) {
   for (const s of screens) $(s).classList.toggle('show', s === id);
   const inGame = id === null || id === 'pause';
   hudEl.classList.toggle('show', inGame);
-  touchEl.classList.toggle('show', isTouch && id === null);
+  document.body.classList.toggle('ui-open', id !== null && id !== 'pause');
+  document.body.classList.toggle('ui-pause', id === 'pause');
   if (id !== null && id !== 'pause') pinHudEl.classList.remove('show');
   if (id !== null) resetTouches();
 }
@@ -1219,17 +1261,30 @@ function refreshMenu() {
     b.addEventListener('click', () => { sfx.unlock(); sfx.click(); goFullscreen(); startLevel(i, true); });
     list.appendChild(b);
   });
-  $('btn-sound').textContent = sfx.muted ? '🔇 Sound: Off' : '🔊 Sound: On';
+  refreshSettings();
   $('menu-hiscore').textContent = hiScore > 0 ? `Best score ${hiScore}` : '';
+}
+
+function refreshSettings() {
+  for (const b of document.querySelectorAll('.js-sound')) b.textContent = sfx.muted ? '🔇 Sound: Off' : '🔊 Sound: On';
+  for (const b of document.querySelectorAll('.js-layout')) b.textContent = layout === 'portrait' ? 'Orientation: Portrait' : 'Orientation: Landscape';
+}
+
+// Orientation preference (default portrait): on phones we ask the browser to lock the device to it (only possible in fullscreen).
+let layout = store.get('layout', 'portrait') === 'landscape' ? 'landscape' : 'portrait';
+function lockOrientation() {
+  if (isTouch && document.fullscreenElement && screen.orientation && screen.orientation.lock) screen.orientation.lock(layout).catch(() => {});
+}
+function setLayout(l) {
+  layout = l; store.set('layout', l);
+  refreshSettings(); resize(); lockOrientation();
 }
 
 function goFullscreen() {
   if (!isTouch) return;
   const el = document.documentElement;
   if (!document.fullscreenElement && el.requestFullscreen) {
-    el.requestFullscreen({ navigationUI: 'hide' }).then(() => {
-      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
-    }).catch(() => {});
+    el.requestFullscreen({ navigationUI: 'hide' }).then(lockOrientation).catch(() => {});
   }
 }
 
@@ -1237,10 +1292,10 @@ function on(id, fn) { $(id).addEventListener('click', () => { sfx.unlock(); sfx.
 on('btn-play', () => { goFullscreen(); startLevel(unlocked - 1, true); });
 on('btn-levels', () => { refreshMenu(); showScreen('levels'); });
 on('btn-help', () => showScreen('help'));
-on('btn-sound', () => { sfx.setMuted(!sfx.muted); store.set('muted', sfx.muted); refreshMenu(); });
+for (const b of document.querySelectorAll('.js-sound')) b.addEventListener('click', () => { sfx.unlock(); sfx.setMuted(!sfx.muted); store.set('muted', sfx.muted); sfx.click(); refreshSettings(); });
+for (const b of document.querySelectorAll('.js-layout')) b.addEventListener('click', () => { sfx.unlock(); sfx.click(); setLayout(layout === 'portrait' ? 'landscape' : 'portrait'); });
 on('levels-back', () => showScreen('menu'));
 on('help-back', () => showScreen('menu'));
-on('hud-pause', () => pause());
 on('btn-resume', () => resume());
 on('btn-restart', () => restartLevel());
 on('btn-quit', () => toMenu());
@@ -1249,6 +1304,29 @@ on('btn-complete-menu', () => toMenu());
 on('btn-retry', () => startLevel(levelIdx, true));
 on('btn-over-menu', () => toMenu());
 on('btn-victory-menu', () => toMenu());
+
+// PAUSE button. Tapping PAUSE 7 times quickly toggles god mode (infinite lives).
+const pbPause = $('pb-pause');
+let pauseTaps = 0, lastPauseTap = 0;
+for (const b of [pbPause]) b.addEventListener('mousedown', (e) => e.preventDefault()); // keep Space from re-clicking it
+pbPause.addEventListener('click', () => {
+  sfx.unlock();
+  const now = performance.now();
+  pauseTaps = now - lastPauseTap < 1000 ? pauseTaps + 1 : 1;
+  lastPauseTap = now;
+  const inGame = state === 'playing' || state === 'paused' || state === 'pinball';
+  if (inGame && pauseTaps >= 7) {
+    pauseTaps = 0;
+    god = !god;
+    if (state === 'paused') resume();
+    updateHUD(); sfx.life();
+    toast(god ? '⚡ GOD MODE ON: infinite lives' : 'God mode off', 2400);
+    return;
+  }
+  sfx.click();
+  if (state === 'playing' || state === 'pinball') pause();
+  else if (state === 'paused') resume();
+});
 
 // PWA install
 let deferredPrompt = null;
@@ -1281,7 +1359,7 @@ function camDistance() { return camera.aspect < 1 ? 12 + (1 - camera.aspect) * 1
 function camTarget() {
   return {
     x: ball.x + clamp(ball.vx * 0.3, -1.5, 1.5),
-    y: clamp(ball.y + 1, 4, Math.max(4, H - 4)),
+    y: clamp(ball.y + 1 + clamp(ball.vy * 0.1, -2.5, 0), 4, Math.max(4, H - 4)),
   };
 }
 const inPinView = () => !!pinball && pinball.group.visible;
@@ -1312,7 +1390,7 @@ function updateCamera(dt, time) {
   }
   const k = 1 - Math.exp(-dt * 4.5);
   cam.x += (tx - cam.x) * k;
-  cam.y += (ty - cam.y) * (1 - Math.exp(-dt * 3));
+  cam.y += (ty - cam.y) * (1 - Math.exp(-dt * (3 + Math.max(0, -ball.vy) * 0.35)));
   const dist = camDistance();
   camera.position.set(cam.x, cam.y + 2.4, dist);
   camera.lookAt(cam.x, cam.y, 0);
@@ -1341,6 +1419,7 @@ function animate(dt, time) {
   fakeOpacity += ((near && state !== 'menu' ? 0.28 : 1) - fakeOpacity) * (1 - Math.exp(-dt * 8));
   for (const m of FADE_MATS) { m.opacity = fakeOpacity; m.depthWrite = fakeOpacity > 0.95; }
 
+  MAT.magnet.opacity = 0.13 + Math.sin(time * 4) * 0.05;
   for (const lv of levers) {
     if (!lv.used) lv.pivot.rotation.z = 0.6 + Math.sin(time * 3) * 0.08;
   }
@@ -1422,6 +1501,7 @@ function animate(dt, time) {
 // ---------------------------------------------------------------------------
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
+  document.documentElement.style.setProperty('--s', Math.min(w, h) + 'px');
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.fov = camera.aspect < 1 ? 55 : 45;
@@ -1433,6 +1513,7 @@ resize();
 
 let last = performance.now();
 let acc = 0;
+let lastJumpPress = -1;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -1450,8 +1531,13 @@ function frame(now) {
     updateWarp(dt);
   } else if (state === 'playing') {
     readInput();
-    if (touchJumpQueued) { touchJumpQueued = false; ball.buffer = 0.13; ball.bufferTouch = false; }
-    else if (input.jump && !input.jumpPrev) { ball.buffer = 0.13; ball.bufferTouch = false; }
+    if (touchJumpQueued || (input.jump && !input.jumpPrev)) {
+      touchJumpQueued = false;
+      ball.bufferDbl = time - lastJumpPress < 0.3;   // second press within 0.3 s = double tap
+      lastJumpPress = time;
+      ball.buffer = 0.13;
+      ball.dblReq = ball.bufferDbl;
+    }
     acc += dt;
     while (acc >= P.STEP) {
       step(P.STEP);
@@ -1478,8 +1564,20 @@ requestAnimationFrame(frame);
 // Debug hook for automated testing: open the game with ?debug in the URL.
 if (new URLSearchParams(location.search).has('debug')) {
   window.__rebound = {
-    get state() { return state; }, ball, get lives() { return lives; }, get rings() { return ringsGot + '/' + rings.length; },
+    get state() { return state; }, ball, get god() { return god; }, set god(v) { god = v; updateHUD(); }, get lives() { return lives; }, get rings() { return ringsGot + '/' + rings.length; },
     get score() { return score; }, get pinball() { return pinball; }, levers: () => levers, setSize, kb,
+    info: () => ({ W, H, rings: rings.map((r) => ({ x: r.x, y: r.y })), exit: exitE && { x: exitE.x, y: exitE.y }, start: startPos }),
+    snapshot: () => ({ ball: { ...ball }, input: { ...input }, clock }),
+    restore(sn) { Object.assign(ball, sn.ball); Object.assign(input, sn.input); clock = sn.clock; state = 'playing'; needRelease = false; for (const lv of levers) lv.used = false; },
+    stepN(n, k) {
+      Object.assign(kb, { left: !!k.left, right: !!k.right, jump: !!k.jump });
+      for (let i = 0; i < n && state === 'playing'; i++) {
+        readInput();
+        if (input.jump && !input.jumpPrev) { ball.buffer = 0.13; ball.bufferDbl = false; }
+        step(P.STEP);
+      }
+      return state;
+    },
     startLevel, setClock(t) { clock = t; }, teleport(x, y) { ball.x = x; ball.y = y; ball.vx = ball.vy = 0; },
     // Step physics directly (no rendering): returns max x reached and final state.
     simulate(sec, keys, stopAtX = Infinity) {
@@ -1488,7 +1586,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       for (let n = 0; n < sec / P.STEP && state === 'playing' && ball.x < stopAtX; n++) {
         if (keys.auto) kb.jump = ball.grounded ? !input.jump : true;
         readInput();
-        if (input.jump && !input.jumpPrev) ball.buffer = 0.13;
+        if (input.jump && !input.jumpPrev) { ball.buffer = 0.13; ball.bufferDbl = false; }
         step(P.STEP);
         maxX = Math.max(maxX, ball.x); maxY = Math.max(maxY, ball.y);
       }

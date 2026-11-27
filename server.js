@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Zero-dependency static server for Rebound 3D.
+// Zero-dependency static server for Bounce 3D.
 // Serves the game on this computer AND on other devices on the same Wi-Fi.
 //
 //   node server.js            -> port 8000
@@ -104,7 +104,7 @@ server.on('error', (e) => {
 });
 
 server.listen(port, HOST, () => {
-  console.log('\n  Rebound 3D server running\n');
+  console.log('\n  Bounce 3D server running\n');
   console.log(`  This computer:   http://localhost:${port}/`);
   const lan = lanAddresses();
   if (lan.length) {

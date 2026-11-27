@@ -1,4 +1,4 @@
-// Level definitions for Rebound 3D.
+// Level definitions for Bounce 3D.
 // Coordinates: x grows right, y grows UP (y = 0 is the bottom row).
 // Rows y = 0..1 are ground, row y = H-1 is the ceiling; x = 0 and x = W-1 are walls.
 //
@@ -8,19 +8,22 @@
 //   '*' spring pad         'o' ring (collect all to open the portal)
 //   'C' checkpoint         '+' extra life
 //   'S' start              'E' exit portal
-//   'h' low slab: fills the top of its tile, only a SMALL ball rolls under it
+//   'h' low slab: fills the top of its tile (no ball fits under it)
 //   'P' air pump: inflates the ball to BIG (floats in water, jumps higher, too wide for 1-tile gaps)
-//   'D' deflate pin: shrinks the ball to SMALL (sinks in water, fits under slabs)
+//   The normal ball sinks in water; only the big ball floats and can jump from the surface.
 //   'H' fake brick: looks solid, but the ball passes through (hides secrets)
 //   'L' secret lever: hidden inside a fake brick. Touch it to enter the bonus pinball table.
 // Helpers: water(x1, y1, x2, y2) fills a water area (it can overlap other tiles),
 //          blower(x, y, h) puts a fan that blows the ball up h tiles,
-//          mover(x, y, axis, amplitude, speed, phase) adds a spiky spider.
+//          mover(x, y, axis, amplitude, speed, phase) adds a spiky spider,
+//          magnet(x1, y1, x2, y2) makes a magnetic field (tiny hops only), flood() fills the level with water,
+//          pyramid(cx, y0, h, stepWidth) / ipyramid(...) build triangle shapes. Meta flag underwater: true = bluish fog.
 
 function make(meta, build) {
   const { W, H } = meta;
   const grid = [];
   const water = [];
+  const magnets = [];
   for (let y = 0; y < H; y++) {
     const row = [];
     for (let x = 0; x < W; x++) {
@@ -28,6 +31,7 @@ function make(meta, build) {
     }
     grid.push(row);
     water.push(new Array(W).fill(false));
+    magnets.push(new Array(W).fill(false));
   }
   const movers = [], blowers = [];
   const inb = (x, y) => x >= 0 && x < W && y >= 0 && y < H;
@@ -44,12 +48,22 @@ function make(meta, build) {
     water(x1, y1, x2, y2) {
       for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) if (inb(x, y)) water[y][x] = true;
     },
+    // magnetic field: only tiny hops inside it
+    magnet(x1, y1, x2, y2) {
+      for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) if (inb(x, y)) magnets[y][x] = true;
+    },
+    // flood the whole level (underwater levels)
+    flood() { api.water(1, 1, W - 2, H - 2); },
+    // stepped pyramid: h rows, each row sw tiles narrower per side than the one below
+    pyramid(cx, y0, h, sw = 1, c = '#') { for (let r = 0; r < h; r++) { const e = (h - 1 - r) * sw; api.rect(cx - e, y0 + r, cx + e, y0 + r, c); } },
+    // upside-down pyramid hanging down from yTop
+    ipyramid(cx, yTop, h, sw = 1, c = '#') { for (let r = 0; r < h; r++) { const e = (h - 1 - r) * sw; api.rect(cx - e, yTop - r, cx + e, yTop - r, c); } },
     // carve a pool: clear the tiles and fill them with water
     pool(x1, y1, x2, y2) { api.rect(x1, y1, x2, y2, ' '); api.water(x1, y1, x2, y2); },
     blower(x, y, h = 7) { api.set(x, y, 'F'); blowers.push({ x, y, h }); },
   };
   build(api);
-  return { ...meta, grid, water, movers, blowers };
+  return { ...meta, grid, water, magnets, movers, blowers };
 }
 
 export const LEVELS = [
@@ -77,21 +91,20 @@ export const LEVELS = [
     l.rect(66, 2, 67, 2);
     l.rect(68, 2, 69, 3);
     l.rings([72, 4]);
-    // water: the pump inflates you so you float over the spiky pool; the pin shrinks you again
+    // water: the pump inflates you so you float over the spiky pool
     l.set(74, 2, 'P');
     l.rect(78, 2, 78, 3);
     l.pool(79, 2, 86, 3);
     l.spikes(79, 86);
     l.rect(87, 2, 87, 3);
     l.rings([82, 5]);
-    l.set(90, 2, 'D');
     l.rings([92, 3]);
     l.set(95, 2, 'E');
   }),
 
   // 2 ------------------------------------------------------------------------
   make({ name: 'Spring Valley', W: 100, H: 12, hue: 165,
-    hint: 'Springs launch you high. Water lets you float. Spiders bite!' }, (l) => {
+    hint: 'Springs launch you high. Only a big (pumped) ball floats on water. Spiders bite!' }, (l) => {
     l.set(3, 2, 'S');
     l.rings([7, 4]);
     l.set(11, 2, '*');
@@ -116,6 +129,7 @@ export const LEVELS = [
     l.spikes(61, 68);
     l.rings([65, 7]);
     l.set(71, 2, 'C');
+    l.set(72, 2, 'P');                 // pump: only a big ball floats over the spikes
     // first pool: float across
     l.rect(74, 2, 74, 3);
     l.pool(75, 2, 82, 3);
@@ -131,13 +145,11 @@ export const LEVELS = [
 
   // 3 ------------------------------------------------------------------------
   make({ name: 'Pump Works', W: 104, H: 12, hue: 120,
-    hint: 'Pins shrink you to slip under slabs. Pumps blow you up BIG: big balls jump higher and float.' }, (l) => {
+    hint: 'A normal ball fits the 1-tile tunnel. Pumps blow you up BIG: big balls jump higher and float over spiky water.' }, (l) => {
     l.set(3, 2, 'S');
     l.rings([6, 3]);
-    l.set(10, 2, 'D');
-    // slab tunnel: small ball only
+    // 1-tile tunnel: a normal ball fits, a big one would not
     l.rect(14, 3, 22, 10);
-    l.rect(14, 2, 22, 2, 'h');
     l.rings([18, 2]);
     l.rings([24, 3]);
     l.set(26, 2, 'P');
@@ -154,11 +166,7 @@ export const LEVELS = [
     l.rect(45, 2, 48, 5);
     l.rect(45, 3, 46, 4, 'H');
     l.set(47, 3, 'L');
-    // 1-tile tunnel: too narrow for big
-    l.set(51, 2, 'D');
-    l.rect(54, 3, 62, 10);
-    l.rings([58, 2]);
-    l.set(66, 2, 'P');
+    l.rings([58, 4]);
     l.set(69, 2, 'C');
     l.mover(73, 2, 'x', 1.5, 2.2);
     l.rings([73, 5]);
@@ -277,9 +285,7 @@ export const LEVELS = [
     l.rect(37, 15, 39, 16);
     l.set(38, 15, 'L');
     l.set(43, 2, 'C');
-    l.set(46, 2, 'D');
     l.rect(49, 3, 56, 6);
-    l.rect(49, 2, 56, 2, 'h');
     l.rings([52, 2]);
     l.set(59, 2, 'P');
     l.mover(64, 2, 'x', 2, 2.4);
@@ -311,28 +317,25 @@ export const LEVELS = [
 
   // 7 ------------------------------------------------------------------------
   make({ name: 'Deep Waters', W: 122, H: 16, hue: 200,
-    hint: 'Normal balls float, big balls float high, small balls sink. Choose wisely.' }, (l) => {
+    hint: 'A normal ball sinks, only a big (pumped) ball floats. Dive under the wall first, then pump up to float out.' }, (l) => {
     l.rect(1, 2, 120, 5); // raised ground, pools are dug into it
     l.set(3, 6, 'S');
     l.rings([7, 7]);
-    // pool 1: a spider skims the surface
-    l.pool(10, 2, 20, 5);
-    l.mover(15, 7.6, 'x', 3.5, 1.6);
-    l.rings([15, 6]);
-    l.set(24, 6, 'D');
-    // pool 2: dive under the wall (small sinks)
-    l.pool(26, 2, 41, 5);
-    l.rect(30, 4, 38, 10);
-    l.set(34, 4, 'L');
-    l.spikes(32, 32);
-    l.spikes(36, 36);
-    l.rings([34, 2]);
-    l.set(40, 2, 'P');
-    l.set(44, 6, 'C');
-    // pool 3: shrink, swim under, ride the blower
-    l.set(47, 6, 'D');
-    l.pool(49, 2, 58, 5);
-    l.rect(52, 6, 53, 14);
+    // pool 1: dive under the wall (a normal ball sinks), the pump at the far end floats you out
+    l.pool(10, 2, 25, 5);
+    l.rect(14, 4, 22, 10);
+    l.set(18, 4, 'L');
+    l.spikes(16, 16);
+    l.rings([18, 2]);
+    l.set(25, 2, 'P');
+    l.set(28, 6, 'C');
+    // pool 2: big ball floats over the spikes, a spider skims the surface
+    l.pool(32, 2, 45, 5); l.spikes(32, 45, 2);
+    l.mover(38, 7.6, 'x', 3, 1.6);
+    l.rings([38, 6]);
+    l.set(47, 6, 'C');
+    // pool 3: ride the blower up to the high platforms
+    l.pool(49, 2, 58, 5); l.spikes(49, 58, 2);
     l.blower(56, 2, 11);
     l.rect(58, 10, 62, 10);
     l.rings([60, 11]);
@@ -341,7 +344,6 @@ export const LEVELS = [
     l.mover(70.5, 11.5, 'y', 1.5, 2);
     l.rect(73, 10, 75, 10);
     l.rings([67, 11], [74, 12]);
-    l.set(75, 11, 'P');
     l.set(83, 6, 'C');
     // pool 4: long spiky crossing
     l.pool(86, 2, 106, 5);
@@ -357,12 +359,11 @@ export const LEVELS = [
 
   // 8 ------------------------------------------------------------------------
   make({ name: 'The Abyss', W: 100, H: 16, hue: 205,
-    hint: 'Grab the blue pin to shrink and sink to the seabed. Collect the rings down there, then pop the green pump to float back up!' }, (l) => {
+    hint: 'A normal ball sinks to the seabed. Collect the rings down there, then pop the green pump to float back up!' }, (l) => {
     l.rect(1, 2, 98, 8);                  // raised ground; the abyss is dug into it
     l.set(3, 9, 'S');
     l.set(10, 9, 'C');
     l.rings([7, 10]);
-    l.set(16, 9, 'D');                    // pin: small balls sink
     l.pool(20, 2, 70, 9);                 // 8 tiles deep
     l.rect(19, 9, 19, 9);                 // brim
     l.rect(71, 9, 71, 9);
@@ -380,7 +381,7 @@ export const LEVELS = [
     l.mover(61, 3.9, 'x', 2.2, 1.3, 1);
     l.rings([59, 2], [63, 2], [65, 3]);
     l.rect(67, 2, 67, 3);
-    l.set(69, 2, 'P');                    // pump: big balls float back to the surface
+    l.set(70, 2, 'P');                    // pump: big balls float back to the surface
     l.set(73, 9, 'C');
     l.rings([76, 10]);
     // secret behind fake bricks
@@ -431,13 +432,275 @@ export const LEVELS = [
     l.rings([99, 3], [103, 3]);
     l.rect(109, 2, 110, 3);
     l.rings([111, 5]);
-    l.set(113, 2, 'D');
     l.rect(116, 3, 122, 12);
-    l.rect(116, 2, 122, 2, 'h');
     l.rings([119, 2]);
     l.set(124, 2, 'P');
     l.spikes(126, 127);
     l.set(125, 5, '+');
     l.set(130, 2, 'E');
+  }),
+
+  // 10 -----------------------------------------------------------------------
+  make({ name: 'Twin Pools', W: 100, H: 12, hue: 190,
+    hint: 'Grab the pump first: only a big ball floats over the spiky pools, and it can jump from the water surface.' }, (l) => {
+    l.set(3, 2, 'S');
+    l.rings([7, 3]);
+    l.set(8, 2, 'P');
+    l.rect(11, 2, 11, 3);
+    l.pool(12, 2, 22, 3); l.spikes(12, 22); l.rect(23, 2, 23, 3);
+    l.rings([17, 5]);
+    l.mover(17, 7, 'x', 3, 1.5);
+    l.set(27, 2, 'C');
+    l.rect(31, 2, 32, 3);
+    l.rings([36, 4]);
+    l.pit(39, 41);
+    l.rect(48, 2, 48, 3);
+    l.pool(49, 2, 60, 3); l.spikes(49, 60); l.ceilSpikes(53, 57, 6); l.rect(61, 2, 61, 3);
+    l.rings([55, 4]);
+    l.set(65, 2, 'C');
+    l.rect(71, 2, 72, 4);
+    l.rings([72, 7], [78, 4]);
+    l.rect(85, 2, 86, 4);
+    l.rings([86, 7]);
+    l.mover(91, 2, 'x', 1.5, 2.2);
+    l.set(96, 2, 'E');
+  }),
+
+  // 11 -----------------------------------------------------------------------
+  make({ name: 'Triangle Trail', W: 110, H: 14, hue: 40,
+    hint: 'Climb the stone pyramids and hop the spiky valleys. The exit sits on the last pyramid.' }, (l) => {
+    l.set(3, 2, 'S');
+    l.rings([8, 3]);
+    l.pyramid(14, 2, 4, 2); l.rings([14, 7]);
+    l.spikes(21, 23);
+    l.pyramid(32, 2, 5, 2); l.rings([32, 8]);
+    l.set(42, 2, 'C');
+    l.spikes(44, 46); l.spikes(49, 51); l.rings([47, 4]);
+    l.pyramid(58, 2, 6, 1); l.rings([58, 9]);
+    l.spikes(64, 66);
+    l.set(68, 2, 'C');
+    l.ipyramid(80, 12, 4, 2); l.ceilSpikes(80, 80, 8); l.rings([80, 4]);
+    l.mover(77, 2, 'x', 2, 2);
+    l.spikes(84, 86);
+    l.pyramid(95, 2, 3, 2); l.set(95, 5, 'E');
+  }),
+
+  // 12 -----------------------------------------------------------------------
+  make({ name: 'Three Lanes', W: 100, H: 22, hue: 330,
+    hint: 'Three lanes, only ONE reaches the exit. Dead ends mean turning back. Springs and holes in the hall lead to the other lanes.' }, (l) => {
+    l.rect(1, 5, 99, 6);               // floor of lane B / ceiling of lane A
+    l.rect(4, 5, 6, 6, ' ');           // hole down to lane A
+    l.rect(12, 10, 99, 11);            // floor of lane C / ceiling of lane B
+    l.rect(1, 18, 99, 21);             // ceiling of lane C
+    l.set(2, 7, 'S');
+    l.set(9, 7, '*');                  // spring up to lane C
+    l.set(5, 2, '*');                  // spring from lane A's hall back up to the hall
+    // lane A (ground): dead end
+    l.spikes(20, 21, 2); l.mover(30, 2, 'x', 2, 2); l.set(47, 2, '+'); l.rect(50, 2, 98, 4);
+    // lane B (middle): dead end
+    l.spikes(25, 27, 7); l.rect(35, 7, 35, 8); l.spikes(45, 47, 7); l.set(58, 7, '+'); l.rect(62, 7, 98, 9);
+    // lane C (top): the real way
+    l.set(14, 12, 'C');
+    l.spikes(20, 22, 12); l.rings([26, 14]);
+    l.mover(34, 13.5, 'x', 2.5, 2);
+    l.set(37, 12, 'C');
+    l.rect(40, 10, 42, 11, ' ');       // trap: falling here drops you into lane B
+    l.pyramid(55, 12, 4, 1); l.rings([55, 17]);
+    l.spikes(61, 63, 12); l.rings([66, 14]);
+    l.set(69, 12, 'C');
+    l.rect(70, 12, 70, 13);
+    l.spikes(71, 89, 12);
+    l.rect(72, 14, 74, 14); l.rect(77, 14, 79, 14); l.rect(82, 14, 84, 14); l.rect(87, 14, 89, 14);
+    l.rings([78, 16], [88, 16]);
+    l.set(95, 12, 'E');
+  }),
+
+  // 13 -----------------------------------------------------------------------
+  make({ name: 'Sky Plunge', W: 30, H: 72, hue: 250,
+    hint: 'Mission: top to bottom! Drop through the holes, land on ledges for rings, and dodge spikes and spiders.' }, (l) => {
+    const plat = (y, a, b) => { l.rect(1, y, 28, y); l.rect(a, y, b, y, ' '); };
+    l.set(4, 67, 'S');
+    plat(66, 21, 25); l.spikes(13, 13, 67); l.rings([9, 68]);
+    plat(57, 4, 8); l.rings([23, 58]); l.set(12, 58, 'C'); l.spikes(15, 16, 58); l.mover(19, 62, 'x', 4, 2);
+    plat(48, 19, 23); l.rings([6, 49]); l.spikes(12, 13, 49); l.set(26, 49, 'C'); l.mover(10, 53, 'x', 4, 2.2, 1);
+    plat(39, 5, 9); l.rings([21, 40]); l.spikes(14, 16, 40); l.set(25, 40, 'C');
+    // zig-zag of ledges: each one has spikes on part of its top
+    l.rect(1, 33, 14, 33); l.spikes(1, 3, 34); l.rings([10, 34]);
+    l.rect(15, 27, 28, 27); l.spikes(26, 28, 28); l.rings([20, 28]);
+    l.rect(1, 21, 14, 21); l.spikes(1, 3, 22); l.rings([10, 22]);
+    l.rect(15, 15, 28, 15); l.spikes(26, 28, 16); l.rings([20, 16]);
+    l.mover(14, 30, 'x', 5, 2); l.mover(14, 24, 'x', 6, 2.2); l.mover(14, 18, 'x', 6, 1.9, 1);
+    l.set(3, 34, 'C'); l.set(14, 22, 'C');
+    l.pool(1, 2, 14, 3); l.rings([8, 3]);
+    l.set(10, 2, 'E');
+  }),
+
+  // 14 -----------------------------------------------------------------------
+  make({ name: 'Magnet Mines', W: 110, H: 14, hue: 280,
+    hint: 'Purple fields are magnetic: you can only make tiny hops. Jump BEFORE the field, or use springs and pink bouncers (hold jump).' }, (l) => {
+    l.set(3, 2, 'S');
+    l.rings([7, 3]);
+    l.magnet(12, 2, 26, 9);
+    l.mover(16, 5, 'y', 2.2, 2.2, 0); l.mover(21, 5, 'y', 2.2, 2.2, 2);
+    l.rings([24, 3]);
+    l.set(29, 2, 'C');
+    l.pit(33, 34); l.magnet(31, 2, 38, 8);
+    l.rings([36, 3]);
+    l.magnet(40, 2, 47, 8);
+    l.set(46, 2, '*');
+    l.rect(48, 2, 49, 5);
+    l.rings([49, 7]);
+    l.set(53, 2, 'C');
+    l.mover(58, 2, 'x', 2, 2);
+    l.spikes(62, 63);
+    l.set(66, 1, 'b'); l.rect(70, 2, 70, 4); l.magnet(63, 2, 69, 9);
+    l.rings([70, 6]);
+    l.set(76, 2, 'C');
+    l.magnet(80, 2, 90, 9);
+    l.mover(83, 5, 'y', 2.2, 2, 1); l.mover(87, 5, 'y', 2.2, 2, 3);
+    l.rings([85, 3]);
+    l.spikes(95, 97);
+    l.set(104, 2, 'E');
+  }),
+
+  // 15 -----------------------------------------------------------------------
+  make({ name: 'Coral Reef', W: 110, H: 14, hue: 175,
+    hint: 'Your ball sinks: collect the rings on the seabed and ride a blower out. The green pump (underwater) blows you up so you float to the surface.' }, (l) => {
+    l.rect(1, 2, 108, 5);
+    l.set(3, 6, 'S'); l.rings([7, 7]);
+    l.pool(14, 2, 29, 5);
+    l.rings([17, 2], [21, 3], [25, 2]);
+    l.spikes(22, 23, 2); l.mover(20, 4, 'y', 0.8, 1.6);
+    l.blower(29, 2, 5);
+    l.set(36, 6, 'C');
+    l.pool(44, 2, 60, 5);
+    l.rings([47, 2], [51, 2], [55, 2]);
+    l.mover(50, 4, 'x', 3, 1.5);
+    l.blower(60, 2, 5);
+    l.set(63, 6, 'C');
+    l.pool(66, 2, 77, 5);
+    l.rings([69, 2], [70, 3]);
+    l.set(77, 2, 'P');                 // underwater pump: you balloon up and shoot to the surface
+    l.pool(82, 2, 96, 5); l.spikes(82, 96, 2);
+    l.rings([89, 6]);
+    l.mover(89, 8, 'x', 3, 1.4);
+    l.pyramid(103, 6, 3, 2); l.set(103, 9, 'E');
+  }),
+
+  // 16 -----------------------------------------------------------------------
+  make({ name: 'Deep Sea', W: 120, H: 18, hue: 205, underwater: true,
+    hint: 'A fully underwater level! You sink along the seabed. Find the green pump, balloon up the shaft, and float along the roof to the exit.' }, (l) => {
+    l.flood();
+    l.rect(1, 6, 118, 11);
+    l.rect(64, 6, 66, 11, ' ');         // the shaft up
+    l.set(3, 2, 'S');
+    // seabed (a normal ball sinks and walks)
+    l.rings([8, 2], [20, 3], [34, 2], [44, 3], [52, 2], [58, 3]);
+    l.spikes(16, 17, 2);
+    l.rect(30, 2, 30, 2);
+    l.mover(40, 4, 'y', 1, 1.8);
+    l.spikes(48, 49, 2);
+    l.mover(55, 4, 'y', 1, 2.1, 1.5);
+    l.set(62, 2, 'P');                  // the pump: you balloon up and float
+    l.rings([65, 9]);
+    // upper deck: a big ball floats along the ceiling
+    l.rings([72, 16], [80, 16], [90, 16], [100, 16], [108, 16]);
+    l.mover(78, 13.5, 'y', 1.5, 1.6); l.mover(94, 13.5, 'y', 1.5, 1.6, 2); l.mover(104, 13.5, 'y', 1.5, 1.6, 4);
+    l.rect(116, 14, 116, 14);
+    l.set(116, 15, 'E');
+  }),
+
+  // 17 -----------------------------------------------------------------------
+  make({ name: "Pharaoh's Pyramid", W: 70, H: 16, hue: 45,
+    hint: "The pyramid's slope is lined with spikes. Find the hidden tunnel, take the spring up and come out on the other side." }, (l) => {
+    l.set(3, 2, 'S'); l.rings([7, 3]);
+    l.spikes(12, 13); l.pit(18, 20); l.set(23, 2, 'C');
+    l.mover(28, 2, 'x', 2, 2);
+    l.pyramid(50, 2, 9, 2);
+    for (let r = 3; r <= 7; r++) { const e = (8 - r) * 2; l.spikes(50 - e, 50 - e + 1, 3 + r); }
+    l.rect(36, 3, 56, 4, ' ');              // tunnel into the pyramid
+    l.rings([42, 3], [53, 3]);
+    l.spikes(46, 47, 3);
+    l.rect(49, 5, 51, 5, ' ');              // shaft up
+    l.rect(47, 6, 53, 7, ' ');              // upper chamber
+    l.set(50, 3, '*'); l.rings([50, 7]);
+    l.rect(54, 6, 57, 7, ' ');              // way out onto the east slope
+    l.set(50, 11, 'E');
+  }),
+
+  // 18 -----------------------------------------------------------------------
+  make({ name: 'Magnetic Plunge', W: 28, H: 64, hue: 300,
+    hint: 'Free fall again, but the ledges are magnetic: no jumping! Wait for the spiders to move and walk to the next hole.' }, (l) => {
+    l.set(4, 57, 'S');
+    const rows = [[56, 20, 24], [47, 4, 8], [38, 19, 23], [29, 5, 9], [20, 18, 22], [11, 6, 10]];
+    rows.forEach(([y, a, b], k) => {
+      l.rect(1, y, 26, y); l.rect(a, y, b, y, ' ');
+      l.magnet(1, y + 1, 26, y + 3);
+      if (k > 0) {
+        const pc = Math.round((rows[k - 1][1] + rows[k - 1][2]) / 2);
+        l.rings([pc, y + 1]);
+        l.mover(13, y + 2.2, 'y', 1.2, 1.8, k);
+        l.mover(13, y + 5.5, 'x', 6, 1.8 + k * 0.2, k);
+        if (k % 2) l.set(3, y + 1, 'C');
+      }
+    });
+    l.rings([9, 57]);
+    l.set(24, 2, 'E'); l.rings([8, 3]);
+  }),
+
+  // 19 -----------------------------------------------------------------------
+  make({ name: 'Sunken Temple', W: 120, H: 16, hue: 190,
+    hint: 'Magnetic pools! Dive for the rings and ride the blowers out. The pump near the end lets you float over the last spiky pool.' }, (l) => {
+    l.rect(1, 2, 118, 5);
+    l.set(3, 6, 'S'); l.rings([7, 7]);
+    l.pool(14, 2, 30, 5); l.magnet(14, 2, 30, 5);
+    l.rings([17, 2], [22, 3], [27, 2]);
+    l.mover(20, 4.2, 'y', 0.9, 1.5);
+    l.blower(30, 2, 5);
+    l.set(36, 6, 'C');
+    l.pyramid(46, 6, 4, 2); l.rings([46, 11]);
+    l.mover(57, 6, 'x', 2, 2);
+    l.pool(64, 2, 82, 5); l.magnet(64, 2, 82, 5);
+    l.rings([67, 2], [72, 2], [77, 3]);
+    l.mover(74, 4, 'x', 3, 1.5);
+    l.blower(82, 2, 5);
+    l.set(86, 6, 'C');
+    l.set(88, 6, 'P');
+    l.pool(92, 2, 108, 5); l.spikes(92, 108, 2); l.magnet(92, 6, 108, 9);
+    l.rect(109, 5, 109, 5, ' ');
+    l.rings([100, 6]);
+    l.set(114, 6, 'E');
+  }),
+
+  // 20 -----------------------------------------------------------------------
+  make({ name: 'Grand Finale', W: 150, H: 18, hue: 20,
+    hint: 'Everything at once: pyramids, magnets, spiky water and a three-lane fork. Only the TOP lane reaches the exit!' }, (l) => {
+    l.set(3, 2, 'S');
+    l.pyramid(14, 2, 4, 2); l.rings([14, 7]);
+    l.spikes(21, 23);
+    l.pyramid(31, 2, 4, 2); l.rings([31, 7]);
+    l.set(40, 2, 'C');
+    l.magnet(44, 2, 67, 9);
+    l.mover(48, 5.5, 'y', 2.2, 2.2); l.mover(54, 5.5, 'y', 2.2, 2.2, 2);
+    l.rings([58, 3]);
+    l.set(64, 1, 'b'); l.rect(68, 2, 68, 4); l.rings([68, 6]);
+    l.set(72, 2, 'C');
+    l.set(73, 2, 'P');
+    l.rect(75, 2, 75, 3); l.pool(76, 2, 90, 3); l.spikes(76, 90); l.rect(91, 2, 91, 3);
+    l.rings([83, 5]); l.mover(83, 7, 'x', 3, 1.6);
+    l.set(96, 2, 'C');
+    l.rings([108, 4]);
+    // the fork
+    l.set(120, 2, '*'); l.set(126, 7, '*');
+    l.rect(124, 5, 148, 6);
+    l.rect(128, 10, 148, 11);
+    l.rect(124, 17, 148, 17);
+    l.spikes(130, 131, 2); l.rect(140, 2, 148, 4);
+    l.spikes(132, 134, 7); l.rect(140, 7, 148, 9);
+    l.set(130, 12, 'C');
+    l.spikes(133, 135, 12); l.rings([138, 14]);
+    l.mover(141, 13.5, 'x', 2, 2);
+    l.spikes(144, 145, 12); l.rings([144, 14]);
+    l.set(147, 12, 'E');
   }),
 ];

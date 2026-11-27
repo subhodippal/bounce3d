@@ -1,6 +1,6 @@
 {
-  "name": "Rebound 3D",
-  "short_name": "Rebound 3D",
+  "name": "Bounce 3D",
+  "short_name": "Bounce 3D",
   "description": "A retro-inspired bouncing-ball platformer in 3D.",
   "id": "./",
   "start_url": "./",

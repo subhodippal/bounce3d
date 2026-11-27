@@ -3,140 +3,148 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Rebound 3D: a retro-inspired bouncing-ball platformer in 3D. Play in your browser on mobile or PC, or install it as an app.">
+  <meta name="description" content="Bounce 3D: a retro-inspired bouncing-ball platformer in 3D. Play in your browser on mobile or PC, or install it as an app.">
   <meta name="theme-color" content="#0b0f24">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Rebound 3D">
-  <title>Rebound 3D</title>
+  <meta name="apple-mobile-web-app-title" content="Bounce 3D">
+  <title>Bounce 3D</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <canvas id="game"></canvas>
+  <div id="device">
+    <!-- Square game screen: HUD, toasts and every menu live inside it -->
+    <div id="screen">
+      <canvas id="game"></canvas>
 
-  <!-- HUD -->
-  <div id="hud">
-    <div class="pill" id="hud-level">1. First Bounce</div>
-    <div class="pill"><span class="ico ring-ico"></span><b id="hud-rings">0</b>/<span id="hud-rings-total">0</span></div>
-    <div class="pill"><span class="ico">❤</span><b id="hud-lives">3</b></div>
-    <div class="pill"><span class="ico star">★</span><b id="hud-score">0</b></div>
-    <div class="pill time" id="hud-time">0:00.00</div>
-    <button class="pill btn-icon" id="hud-pause" aria-label="Pause">❚❚</button>
+      <div id="hud">
+        <div class="pill" id="hud-level">1. First Bounce</div>
+        <div class="pill"><span class="ico ring-ico"></span><b id="hud-rings">0</b>/<span id="hud-rings-total">0</span></div>
+        <div class="pill" id="hud-lives-pill"><span class="ico">❤</span><b id="hud-lives">6</b></div>
+        <div class="pill"><span class="ico star">★</span><b id="hud-score">0</b></div>
+        <div class="pill time" id="hud-time">0:00.00</div>
+      </div>
+
+      <div id="toast"></div>
+      <div id="pin-hud"></div>
+      <div id="fade"></div>
+
+      <!-- Screens -->
+      <section class="screen" id="menu">
+        <div class="card">
+          <div class="logo"><span class="logo-ball"></span><h1>BOUNCE<span>3D</span></h1></div>
+          <p class="sub">A retro bouncing-ball adventure, reborn in 3D</p>
+          <div class="col">
+            <button class="btn primary" id="btn-play">▶ Play</button>
+            <button class="btn" id="btn-levels">☰ Levels</button>
+            <button class="btn" id="btn-help">? How to play</button>
+            <div class="row2">
+              <button class="btn js-sound">🔊 Sound: On</button>
+              <button class="btn js-layout">Orientation: Portrait</button>
+            </div>
+            <button class="btn install" id="btn-install" hidden>⬇ Install app</button>
+          </div>
+          <p class="sub" id="menu-hiscore"></p>
+        </div>
+      </section>
+
+      <section class="screen" id="levels">
+        <div class="card wide">
+          <h2>Select level</h2>
+          <div id="level-list"></div>
+          <button class="btn" id="levels-back">← Back</button>
+        </div>
+      </section>
+
+      <section class="screen" id="help">
+        <div class="card wide">
+          <h2>How to play</h2>
+          <ul class="help">
+            <li><b>Move:</b> ◀ ▶ buttons, or ← → / A D.</li>
+            <li><b>Jump:</b> JUMP button or ↑ / W / Space. <b>Tap</b> = small hop, <b>double tap</b> = high jump, <b>hold</b> = long jump.</li>
+            <li><span class="dot gold"></span>Collect <b>every ring</b> to unlock the exit door.</li>
+            <li><span class="dot red"></span>Avoid spikes and the red spiky spiders.</li>
+            <li><span class="dot yellow"></span>Springs launch you high into the air.</li>
+            <li><span class="dot pink"></span>Pink blocks are bouncy. Hold jump as you land for a super bounce.</li>
+            <li><span class="dot cyan"></span>Checkpoints save your respawn point.</li>
+            <li><span class="dot green"></span><b>Pumps</b> blow you up big: you jump higher and float in water, but can't fit through 1-tile gaps.</li>
+            <li><span class="dot water"></span>A normal ball <b>sinks</b> in water. Only a pumped (big) ball floats and can jump from the surface; an underwater pump blows you up so you shoot to the top. <b>Blowers</b> push you up into the air.</li>
+            <li><span class="dot pink"></span>Every level hides a <b>secret lever</b> behind fake bricks. Find it to play a bonus pinball table: ◀ ▶ flip the flippers, and you leave with the points.</li>
+            <li><b>Pause:</b> PAUSE button or Esc / P &nbsp; <b>Restart:</b> R &nbsp; Gamepads work too.</li>
+          </ul>
+          <button class="btn" id="help-back">← Back</button>
+        </div>
+      </section>
+
+      <section class="screen" id="pause">
+        <div class="card">
+          <h2>Paused</h2>
+          <div class="col">
+            <button class="btn primary" id="btn-resume">▶ Resume</button>
+            <button class="btn" id="btn-restart">↻ Restart level</button>
+            <div class="row2">
+              <button class="btn js-sound">🔊 Sound: On</button>
+              <button class="btn js-layout">Orientation: Portrait</button>
+            </div>
+            <button class="btn" id="btn-quit">⌂ Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="complete">
+        <div class="card">
+          <h2 id="complete-title">Level cleared!</h2>
+          <p class="big" id="complete-time">0:00.00</p>
+          <p class="sub" id="complete-score"></p>
+          <p class="sub secret" id="complete-secret"></p>
+          <div class="col">
+            <button class="btn primary" id="btn-next">Next level ➜</button>
+            <button class="btn" id="btn-complete-menu">⌂ Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="gameover">
+        <div class="card">
+          <h2>Game over</h2>
+          <p class="sub">Out of lives. Try again?</p>
+          <div class="col">
+            <button class="btn primary" id="btn-retry">↻ Retry level</button>
+            <button class="btn" id="btn-over-menu">⌂ Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="victory">
+        <div class="card">
+          <h2>🏆 You beat every level!</h2>
+          <p class="sub">Final level time</p>
+          <p class="big" id="victory-time">0:00.00</p>
+          <p class="sub" id="victory-score"></p>
+          <p class="sub">Replay any level to beat your best times.</p>
+          <div class="col">
+            <button class="btn primary" id="btn-victory-menu">⌂ Main menu</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Controls: floating over the game -->
+    <div class="pad pad-l" id="pad-l">
+      <button class="tbtn" data-act="left" aria-label="Left" tabindex="-1">◀</button>
+      <button class="tbtn" data-act="right" aria-label="Right" tabindex="-1">▶</button>
+    </div>
+    <div class="pad pad-r" id="pad-r">
+      <button class="tbtn jump" data-act="jump" aria-label="Jump" tabindex="-1">JUMP</button>
+    </div>
+    <div class="oval-wrap ow-p"><button class="oval" id="pb-pause" aria-label="Pause" tabindex="-1"></button><span>PAUSE</span></div>
   </div>
 
-  <div id="toast"></div>
-  <div id="pin-hud"></div>
-  <div id="fade"></div>
-
-  <!-- Touch controls: ◀ ▶ bottom-left, JUMP bottom-right (portrait and landscape) -->
-  <div id="touch">
-    <div class="pad-l">
-      <button class="tbtn" data-act="left" aria-label="Left">◀</button>
-      <button class="tbtn" data-act="right" aria-label="Right">▶</button>
-    </div>
-    <div class="pad-r">
-      <button class="tbtn jump" data-act="jump" aria-label="Jump">JUMP</button>
-    </div>
-  </div>
-
-  <!-- Screens -->
-  <section class="screen" id="menu">
-    <div class="card">
-      <div class="logo"><span class="logo-ball"></span><h1>REBOUND<span>3D</span></h1></div>
-      <p class="sub">A retro bouncing-ball adventure, reborn in 3D</p>
-      <div class="col">
-        <button class="btn primary" id="btn-play">▶ Play</button>
-        <button class="btn" id="btn-levels">☰ Levels</button>
-        <button class="btn" id="btn-help">? How to play</button>
-        <button class="btn" id="btn-sound">🔊 Sound: On</button>
-        <button class="btn install" id="btn-install" hidden>⬇ Install app</button>
-      </div>
-      <p class="sub" id="menu-hiscore"></p>
-    </div>
-  </section>
-
-  <section class="screen" id="levels">
-    <div class="card wide">
-      <h2>Select level</h2>
-      <div id="level-list"></div>
-      <button class="btn" id="levels-back">← Back</button>
-    </div>
-  </section>
-
-  <section class="screen" id="help">
-    <div class="card wide">
-      <h2>How to play</h2>
-      <ul class="help">
-        <li><b>Move:</b> ← → / A D. On touch screens, use the ◀ ▶ buttons.</li>
-        <li><b>Jump:</b> ↑ / W / Space (hold longer to jump higher). On touch screens, use the JUMP button.</li>
-        <li><span class="dot gold"></span>Collect <b>every ring</b> to unlock the exit door.</li>
-        <li><span class="dot red"></span>Avoid spikes and the red spiky spiders.</li>
-        <li><span class="dot yellow"></span>Springs launch you high into the air.</li>
-        <li><span class="dot pink"></span>Pink blocks are bouncy. Hold jump as you land for a super bounce.</li>
-        <li><span class="dot cyan"></span>Checkpoints save your respawn point.</li>
-        <li><span class="dot green"></span><b>Pumps</b> blow you up big: you jump higher and float in water, but can't fit through 1-tile gaps.</li>
-        <li><span class="dot blue"></span><b>Pins</b> shrink you: you sink in water and fit under low slabs.</li>
-        <li><span class="dot water"></span>Water makes you float. <b>Blowers</b> push you up into the air.</li>
-        <li><span class="dot pink"></span>Every level hides a <b>secret lever</b> behind fake bricks. Find it to play a bonus pinball table: ← → flip the flippers, and you leave with the points.</li>
-        <li><b>Pause:</b> Esc / P &nbsp; <b>Restart:</b> R &nbsp; Gamepads work too.</li>
-      </ul>
-      <button class="btn" id="help-back">← Back</button>
-    </div>
-  </section>
-
-  <section class="screen" id="pause">
-    <div class="card">
-      <h2>Paused</h2>
-      <div class="col">
-        <button class="btn primary" id="btn-resume">▶ Resume</button>
-        <button class="btn" id="btn-restart">↻ Restart level</button>
-        <button class="btn" id="btn-quit">⌂ Main menu</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="screen" id="complete">
-    <div class="card">
-      <h2 id="complete-title">Level cleared!</h2>
-      <p class="big" id="complete-time">0:00.00</p>
-      <p class="sub" id="complete-score"></p>
-      <p class="sub secret" id="complete-secret"></p>
-      <div class="col">
-        <button class="btn primary" id="btn-next">Next level ➜</button>
-        <button class="btn" id="btn-complete-menu">⌂ Main menu</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="screen" id="gameover">
-    <div class="card">
-      <h2>Game over</h2>
-      <p class="sub">Out of lives. Try again?</p>
-      <div class="col">
-        <button class="btn primary" id="btn-retry">↻ Retry level</button>
-        <button class="btn" id="btn-over-menu">⌂ Main menu</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="screen" id="victory">
-    <div class="card">
-      <h2>🏆 You beat every level!</h2>
-      <p class="sub">Final level time</p>
-      <p class="big" id="victory-time">0:00.00</p>
-      <p class="sub" id="victory-score"></p>
-      <p class="sub">Replay any level to beat your best times.</p>
-      <div class="col">
-        <button class="btn primary" id="btn-victory-menu">⌂ Main menu</button>
-      </div>
-    </div>
-  </section>
-
-  <noscript><p style="color:#fff;padding:20px">Rebound 3D needs JavaScript and WebGL.</p></noscript>
+  <noscript><p style="color:#fff;padding:20px">Bounce 3D needs JavaScript and WebGL.</p></noscript>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

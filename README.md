@@ -1,8 +1,8 @@
-# Rebound 3D
+# Bounce 3D
 
 A retro-inspired bouncing-ball platformer, rebuilt in 3D with [three.js](https://threejs.org/).
-Roll, jump and bounce through 8 levels: collect every ring to open the exit portal, and avoid spikes and spiky spiders.
-Pumps make the ball big, pins make it small, water makes it float, and blowers lift it into the air.
+Roll, jump and bounce through 20 levels: collect every ring to open the exit portal, and avoid spikes and spiky spiders.
+Pumps make the ball big: a normal ball sinks in water, only a pumped ball floats. Blowers lift it into the air.
 Every level also hides a **secret lever** behind fake bricks that opens a bonus **pinball table**.
 
 - Runs in any modern browser on **PC and mobile** (touch controls turn on automatically on touch screens)
@@ -11,14 +11,19 @@ Every level also hides a **secret lever** behind fake bricks that opens a bonus 
 
 ## Controls
 
-| Action  | Keyboard               | Touch | Gamepad          |
+| Action  | Keyboard               | Touch / on-screen | Gamepad          |
 |---------|------------------------|-------|------------------|
-| Move    | ← → / A D              | Hold left / right half of screen | Left stick / D-pad |
-| Jump    | ↑ / W / Space          | Swipe up (anywhere) | A / D-pad up     |
-| Pause   | Esc / P                | ❚❚    |                  |
+| Move    | ← → / A D              | ◀ ▶ buttons | Left stick / D-pad |
+| Jump    | ↑ / W / Space          | JUMP button | A / D-pad up     |
+| Pause   | Esc / P                | PAUSE button |                |
+| Menu    |                        | MENU button  |                |
 | Restart | R                      |       |                  |
 
-Hold jump longer to jump higher. On touch screens, use the on-screen ◀ ▶ and JUMP buttons. Hold jump as you land on a **pink block** for a super bounce.
+**Jump styles:** *tap* = small hop, *double tap* (a quick second press) = high jump, *hold* = full + long jump (extra air speed while a direction is held). Hold jump as you land on a **pink block** for a super bounce.
+
+**Layout:** the game runs in a centred square screen. Pick **Portrait** (default) or **Landscape** from the main menu or pause menu; the choice is remembered. Sound on/off is in the same menus.
+
+**God mode:** tap the PAUSE button 7 times quickly to toggle infinite lives (spikes and spiders can't hurt you, falling just respawns you). Repeat to turn it off.
 
 ### Ball sizes, water and blowers
 
@@ -26,9 +31,15 @@ Hold jump longer to jump higher. On touch screens, use the on-screen ◀ ▶ and
 |--------|-------------|------|----------|-------|
 | Normal | level start | 2.5 tiles | floats low | fits 1-tile gaps |
 | Big    | green **pump** | 3.3 tiles | floats high | too wide for 1-tile gaps |
-| Small  | blue **pin** | 2.2 tiles | sinks | rolls under low slabs |
 
 Checkpoints remember your size. **Blowers** push the ball up their air column and catch its sideways drift.
+
+### New in the later levels
+
+- **Magnet fields** (purple): you can only make tiny hops inside them and everything feels heavier. Jump before the field, or use springs and pink bouncers (hold jump).
+- **Free-fall levels** (Sky Plunge, Magnetic Plunge): drop from the top to the bottom, land on ledges for rings, dodge spikes and spiders.
+- **Pyramids / triangles**, a **three-lane fork** (only one lane reaches the exit), and a **fully underwater level** (Deep Sea).
+- Spiders are small now.
 
 ### Secret pinball
 
